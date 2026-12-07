@@ -4,6 +4,50 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val stockfishAssets = layout.buildDirectory.dir("generated/stockfishLiteSingleAssets")
+val downloadStockfishLiteSingle by tasks.registering {
+    outputs.dir(stockfishAssets)
+    doLast {
+        val targetDir = stockfishAssets.get().dir("engine").asFile.apply { mkdirs() }
+        fun download(name: String, url: String, expectedBytes: Long? = null) {
+            val target = targetDir.resolve(name)
+            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            connection.instanceFollowRedirects = true
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 90_000
+            connection.setRequestProperty("User-Agent", "Catur-Android-Build/1.0")
+            try {
+                check(connection.responseCode == 200) { "Download failed for $name: HTTP ${connection.responseCode}" }
+                connection.inputStream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+            } finally {
+                connection.disconnect()
+            }
+            if (expectedBytes != null) {
+                check(target.length() == expectedBytes) {
+                    "$name size mismatch: expected $expectedBytes bytes, got ${target.length()}"
+                }
+            }
+        }
+
+        val release = "https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1"
+        download("stockfish-19-lite-single.js", "$release/stockfish-19-lite-single.js", 28_230L)
+        download("stockfish-19-lite-single.wasm", "$release/stockfish-19-lite-single.wasm", 1_845_971L)
+        download(
+            "Copying.txt",
+            "https://raw.githubusercontent.com/nmrugg/stockfish.js/v19.0.1/Copying.txt"
+        )
+
+        val wasm = targetDir.resolve("stockfish-19-lite-single.wasm").readBytes()
+        check(wasm.size >= 8 && wasm[0] == 0.toByte() && wasm[1] == 0x61.toByte() &&
+            wasm[2] == 0x73.toByte() && wasm[3] == 0x6d.toByte()) {
+            "Downloaded engine does not have the WebAssembly binary signature"
+        }
+        check(targetDir.resolve("Copying.txt").readText().contains("GNU GENERAL PUBLIC LICENSE")) {
+            "Stockfish GPL-3.0 license text is missing or invalid"
+        }
+    }
+}
+
 android {
     namespace = "com.nata.catur"
     compileSdk = 35
@@ -18,7 +62,12 @@ android {
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    sourceSets.getByName("main").assets.srcDir(stockfishAssets)
     packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(downloadStockfishLiteSingle)
 }
 
 dependencies {
@@ -27,6 +76,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
