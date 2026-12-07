@@ -17,12 +17,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      # GitHub's hosted Android runner already provides ANDROID_HOME and sdkmanager.
-      # android-actions/setup-android currently attempts to install the retired 'tools' package.
       - name: Install Android SDK 35
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0'
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install 'platforms;android-35' 'build-tools;35.0.0'
       - name: Unit tests
         run: gradle :app:testDebugUnitTest
       - name: Build debug APK

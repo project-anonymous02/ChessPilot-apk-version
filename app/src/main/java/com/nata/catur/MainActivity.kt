@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,9 @@ import com.nata.catur.core.detection.CheckerboardBoardDetector
 import com.nata.catur.core.fen.FenValidation
 import com.nata.catur.core.fen.FenValidator
 import com.nata.catur.core.engine.UciEngine
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,18 +53,14 @@ private fun CaturScreen() {
     var status by remember { mutableStateOf("Engine belum dijalankan. Import gambar hanya dilakukan atas pilihan pengguna.") }
     var busy by remember { mutableStateOf(false) }
     val rows = remember(fen) { fen.substringBefore(' ').split('/') }
-    val arrows = candidates.filter { it.isLegal }.map { candidate ->
-        val color = colors.getOrElse(candidate.rank - 1) { Color.White }
-        Arrow(candidate.from, candidate.to, "${candidate.categoryPercent}%", color)
-    }
+    val arrows = candidates.filter { it.isLegal }.map { candidate -> Arrow(candidate.from, candidate.to, "${candidate.categoryPercent}%", colors.getOrElse(candidate.rank - 1) { Color.White }) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             busy = true
             status = "Mendeteksi geometri papan dari gambar pilihan..."
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bitmap = context.contentResolver.openInputStream(uri)?.use(BitmapFactory::decodeStream)
-                        ?: error("Gambar tidak dapat dibuka")
+                    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: error("Gambar tidak dapat dibuka")
                     CheckerboardBoardDetector().detect(bitmap).getOrThrow()
                 }
             }
@@ -69,7 +68,9 @@ private fun CaturScreen() {
             busy = false
         }
     }
-    DisposableEffect(engine) { onDispose { scope.launch { runCatching { engine.close() } } } }
+    DisposableEffect(engine) {
+        onDispose { CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { engine.close() } } }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF10151D)) {
@@ -118,14 +119,15 @@ private fun CaturScreen() {
                     Button(onClick = {
                         scope.launch {
                             busy = true
-                            status = when (val validation = FenValidator.validate(fen)) {
+                            val validation = FenValidator.validate(fen)
+                            status = when (validation) {
                                 is FenValidation.Invalid -> "FEN ditolak: ${validation.reason}"
                                 is FenValidation.Valid -> "FEN valid. Memulai Stockfish 19..."
                             }
                             try {
-                                if (FenValidator.validate(fen) is FenValidation.Valid) {
+                                if (validation is FenValidation.Valid) {
                                     engine.start()
-                                    candidates = engine.analyse(fen)
+                                    candidates = engine.analyse(validation.canonicalFen)
                                     status = if (candidates.isEmpty()) "Engine tidak menemukan kandidat legal." else "Analisis selesai · ${candidates.size} kandidat legal · tidak ada gerakan otomatis."
                                 }
                             } catch (e: Exception) { status = "Engine belum siap: ${e.message}" }
