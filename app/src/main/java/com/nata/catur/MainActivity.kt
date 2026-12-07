@@ -1,6 +1,9 @@
 package com.nata.catur
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,11 +34,34 @@ import com.nata.catur.core.detection.CheckerboardBoardDetector
 import com.nata.catur.core.fen.FenValidation
 import com.nata.catur.core.fen.FenValidator
 import com.nata.catur.core.engine.UciEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+
+private fun decodeSampledBitmap(context: Context, uri: Uri, maxDimension: Int = 1280): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val boundsStream = context.contentResolver.openInputStream(uri)
+        ?: error("Gambar tidak dapat dibuka")
+    boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Format gambar tidak valid" }
+
+    var sampleSize = 1
+    val largestSide = maxOf(bounds.outWidth, bounds.outHeight).toLong()
+    while (largestSide / sampleSize > maxDimension) sampleSize *= 2
+
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.RGB_565
+    }
+    val imageStream = context.contentResolver.openInputStream(uri)
+        ?: error("Gambar tidak dapat dibuka ulang")
+    return imageStream.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: error("Gambar gagal didekode")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { CaturScreen() } }
@@ -57,7 +83,7 @@ private fun CaturScreen() {
     var busy by remember { mutableStateOf(false) }
     var showEngineLicense by remember { mutableStateOf(false) }
     var engineLicenseText by remember { mutableStateOf("Memuat teks lisensi...") }
-    val rows = remember(fen) { fen.substringBefore(' ').split('/') }
+    val rows = remember(fen) { if (fen.length <= 256) fen.substringBefore(' ').split('/').take(8) else emptyList() }
     val arrows = candidates.filter { it.isLegal }.map { candidate -> Arrow(candidate.from, candidate.to, "${candidate.categoryPercent}%", colors.getOrElse(candidate.rank - 1) { Color.White }) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
@@ -65,8 +91,12 @@ private fun CaturScreen() {
             status = "Mendeteksi geometri papan dari gambar pilihan..."
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: error("Gambar tidak dapat dibuka")
-                    CheckerboardBoardDetector().detect(bitmap).getOrThrow()
+                    val bitmap = decodeSampledBitmap(context, uri)
+                    try {
+                        CheckerboardBoardDetector().detect(bitmap).getOrThrow()
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                    }
                 }
             }
             status = result.fold({ "Papan terdeteksi · confidence ${(it.confidence * 100).toInt()}% · ${it.topLeft.x.toInt()},${it.topLeft.y.toInt()} → ${it.bottomRight.x.toInt()},${it.bottomRight.y.toInt()}. Pengenalan bidak memerlukan classifier tervalidasi." }, { "Board detector: ${it.message}" })
@@ -88,7 +118,7 @@ private fun CaturScreen() {
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF10151D)) {
-            Column(Modifier.fillMaxSize().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AndroidView(factory = { engine.webView }, modifier = Modifier.size(1.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -148,8 +178,13 @@ private fun CaturScreen() {
                                     candidates = engine.analyse(validation.canonicalFen)
                                     status = if (candidates.isEmpty()) "Engine tidak menemukan kandidat legal." else "Analisis selesai · ${candidates.size} kandidat legal · tidak ada gerakan otomatis."
                                 }
-                            } catch (e: Exception) { status = "Engine belum siap: ${e.message}" }
-                            finally { busy = false }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (e: Exception) {
+                                status = "Engine belum siap: ${e.message}"
+                            } finally {
+                                busy = false
+                            }
                         }
                     }, modifier = Modifier.weight(1f), enabled = !busy) { Text(if (busy) "PROCESSING" else "ANALYZE") }
                     OutlinedButton(onClick = { imagePicker.launch("image/*") }, enabled = !busy) { Text("IMPORT IMAGE") }

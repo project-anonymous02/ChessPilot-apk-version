@@ -17,10 +17,11 @@ import com.nata.catur.core.analysis.CandidateCategories
 import com.nata.catur.core.analysis.EngineCandidate
 import com.nata.catur.core.fen.FenValidation
 import com.nata.catur.core.fen.FenValidator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +42,7 @@ class UciEngine(context: Context) {
     private val runtimeReady = CompletableDeferred<Unit>()
     private val destroyed = AtomicBoolean(false)
     private var initialized = false
+    private var poisoned = false
 
     val webView: WebView = WebView(context).apply {
         val assetLoader = WebViewAssetLoader.Builder()
@@ -107,6 +109,7 @@ class UciEngine(context: Context) {
     suspend fun start() = withContext(Dispatchers.IO) {
         mutex.withLock {
             check(!destroyed.get()) { "Engine WebView has been destroyed" }
+            check(!poisoned) { "Engine search was interrupted and could not be recovered; restart the app" }
             if (initialized) return@withLock
 
             withTimeout(RUNTIME_TIMEOUT_MS) { runtimeReady.await() }
@@ -127,7 +130,7 @@ class UciEngine(context: Context) {
                     is FenValidation.Invalid -> throw IllegalArgumentException(checked.reason)
                     is FenValidation.Valid -> checked.canonicalFen
                 }
-                check(initialized && !destroyed.get()) { "Stockfish WASM is not ready" }
+                check(initialized && !destroyed.get() && !poisoned) { "Stockfish WASM is not ready or requires restart" }
 
                 val board = Board().apply { loadFromFen(canonical) }
                 val legalUci = board.legalMoves().map { it.toString() }.toSet()
@@ -151,9 +154,29 @@ class UciEngine(context: Context) {
                             if (line.startsWith("bestmove ")) break
                         }
                     }
-                } catch (timeout: TimeoutCancellationException) {
-                    withContext(NonCancellable) { runCatching { send("stop") } }
-                    throw IllegalStateException("Stockfish WASM analysis timed out", timeout)
+                } catch (cancelled: CancellationException) {
+                    // Stop and drain the terminal bestmove so the next search cannot
+                    // consume stale output from an interrupted analysis.
+                    val recovered = withContext(NonCancellable) {
+                        runCatching {
+                            send("stop")
+                            withTimeoutOrNull(STOP_DRAIN_TIMEOUT_MS) {
+                                while (true) {
+                                    val line = output.receive()
+                                    if (line.startsWith("bestmove ")) return@withTimeoutOrNull true
+                                    if (line.startsWith(ERROR_PREFIX)) return@withTimeoutOrNull false
+                                }
+                                false
+                            } ?: false
+                        }.getOrDefault(false)
+                    }
+                    if (!recovered) {
+                        poisoned = true
+                        withContext(NonCancellable + Dispatchers.Main.immediate) {
+                            runCatching { webView.evaluateJavascript("window.CaturUci && window.CaturUci.terminate()", null) }
+                        }
+                    }
+                    throw cancelled
                 }
 
                 latest.toSortedMap().mapNotNull { (rank, info) ->
@@ -233,6 +256,7 @@ class UciEngine(context: Context) {
         private const val RUNTIME_TIMEOUT_MS = 30_000L
         private const val UCI_TIMEOUT_MS = 15_000L
         private const val ANALYSIS_TIMEOUT_MS = 45_000L
+        private const val STOP_DRAIN_TIMEOUT_MS = 5_000L
     }
 }
 
