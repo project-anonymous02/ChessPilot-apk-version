@@ -40,20 +40,22 @@ class StockfishWebViewInstrumentedTest {
     private fun runAnalysisCycle() {
         composeRule.onNodeWithTag("catur_analyze").performClick()
 
-        composeRule.waitUntil(timeoutMillis = 60_000) {
+        composeRule.waitUntil(timeoutMillis = 30_000) {
             val status = nodeText("catur_status")
             status.contains("Analisis selesai") ||
                 status.contains("Engine belum siap") ||
-                status.contains("FEN ditolak")
+                status.contains("FEN ditolak") ||
+                status.startsWith("NO_TEXT_PROPERTY")
         }
 
-        composeRule.onNodeWithTag("catur_status")
-            .assertTextContains("Analisis selesai")
+        val finalStatus = nodeText("catur_status")
+        assertTrue("Analysis did not complete successfully. Actual status: $finalStatus", finalStatus.contains("Analisis selesai"))
     }
 
-    private fun nodeText(tag: String): String = runCatching {
-        composeRule.onNodeWithTag(tag).fetchSemanticsNode()
-            .config[SemanticsProperties.Text]
-            .joinToString(" ") { it.text }
-    }.getOrDefault("")
+    private fun nodeText(tag: String): String {
+        val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
+        return node.config.getOrNull(SemanticsProperties.Text)
+            ?.joinToString(" ") { it.text }
+            ?: "NO_TEXT_PROPERTY: ${node.config}"
+    }
 }
