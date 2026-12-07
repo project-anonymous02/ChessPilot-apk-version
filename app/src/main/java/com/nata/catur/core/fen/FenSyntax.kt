@@ -48,6 +48,13 @@ object FenSyntax {
         }
         val whiteKing = locate('K'); val blackKing = locate('k')
         if (kotlin.math.abs(whiteKing.first - blackKing.first) <= 1 && kotlin.math.abs(whiteKing.second - blackKing.second) <= 1) return "Kings cannot occupy adjacent squares"
+        if ((0..7).any { board[0][it] == 'P' || board[0][it] == 'p' || board[7][it] == 'P' || board[7][it] == 'p' }) return "A pawn cannot occupy rank one or eight"
+        val whitePieceCount = board.sumOf { row -> row.count { it.isUpperCase() } }
+        val blackPieceCount = board.sumOf { row -> row.count { it.isLowerCase() } }
+        val whitePawnCount = board.sumOf { row -> row.count { it == 'P' } }
+        val blackPawnCount = board.sumOf { row -> row.count { it == 'p' } }
+        if (whitePieceCount > 16 || blackPieceCount > 16) return "A side cannot have more than 16 pieces"
+        if (whitePawnCount > 8 || blackPawnCount > 8) return "A side cannot have more than 8 pawns"
         fun inside(r: Int, c: Int) = r in 0..7 && c in 0..7
         fun attacked(targetRow: Int, targetCol: Int, byWhite: Boolean): Boolean {
             val pawnRow = targetRow + if (byWhite) 1 else -1
