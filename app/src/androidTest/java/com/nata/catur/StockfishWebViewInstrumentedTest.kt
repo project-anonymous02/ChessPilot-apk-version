@@ -1,4 +1,6 @@
-package com.nata
+package com.nata.catur
+
+import com.nata.catur.MainActivity
 
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextContains
