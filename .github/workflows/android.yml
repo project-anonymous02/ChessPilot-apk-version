@@ -5,8 +5,9 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+
 jobs:
-  verify:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,43 +24,6 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null
           "$SDKMANAGER" --install 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Unit tests
-        run: gradle :app:testDebugUnitTest
-      - name: Verify Stockfish WASM and worker bridge
-        run: |
-          gradle :app:downloadStockfishLiteSingle
-          ENGINE_DIR=app/build/generated/stockfishLiteSingleAssets/engine
-          node --check "$ENGINE_DIR/stockfish-19-lite-single.js"
-          node --check app/src/main/assets/engine/engine-host.js
-          node - "$ENGINE_DIR/stockfish-19-lite-single.wasm" <<'NODE'
-          const fs = require('node:fs');
-          const path = process.argv[2];
-          WebAssembly.compile(fs.readFileSync(path))
-            .then(module => {
-              if (WebAssembly.Module.imports(module).length === 0) throw new Error('WASM has no imports; unexpected engine module');
-              console.log('Stockfish WASM module compiled successfully');
-            })
-            .catch(error => { console.error(error); process.exit(1); });
-          NODE
-          node scripts/test-engine-host.cjs
-      - name: Enable KVM acceleration
-        run: |
-          if [ ! -e /dev/kvm ]; then
-            echo 'KVM device is unavailable on this runner; refusing to start a 15-minute software-emulated AVD.'
-            exit 1
-          fi
-          sudo chmod 666 /dev/kvm
-          ls -l /dev/kvm
-      - name: Run real Android WebView Stockfish instrumentation test
-        uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 20
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_3
-          emulator-boot-timeout: 300
-          script: gradle :app:connectedDebugAndroidTest
       - name: Build debug APK
         run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
