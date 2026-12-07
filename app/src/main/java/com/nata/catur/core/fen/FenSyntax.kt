@@ -86,12 +86,14 @@ object FenSyntax {
         val whiteToMove = fields[1] == "w"
         val kingThatMustBeSafe = if (whiteToMove) blackKing else whiteKing
         if (attacked(kingThatMustBeSafe.first, kingThatMustBeSafe.second, byWhite = whiteToMove)) return "The side that just moved left its own king in check"
-        for (right in fields[2]) {
-            val kingSquare = if (right.isUpperCase()) 7 to 4 else 0 to 4
-            val rookSquare = when (right) { 'K' -> 7 to 7; 'Q' -> 7 to 0; 'k' -> 0 to 7; else -> 0 to 0 }
-            val expectedKing = if (right.isUpperCase()) 'K' else 'k'
-            val expectedRook = if (right.isUpperCase()) 'R' else 'r'
-            if (board[kingSquare.first][kingSquare.second] != expectedKing || board[rookSquare.first][rookSquare.second] != expectedRook) return "Castling right $right requires the original king and rook squares to be occupied"
+        if (fields[2] != "-") {
+            for (right in fields[2]) {
+                val kingSquare = if (right.isUpperCase()) 7 to 4 else 0 to 4
+                val rookSquare = when (right) { 'K' -> 7 to 7; 'Q' -> 7 to 0; 'k' -> 0 to 7; else -> 0 to 0 }
+                val expectedKing = if (right.isUpperCase()) 'K' else 'k'
+                val expectedRook = if (right.isUpperCase()) 'R' else 'r'
+                if (board[kingSquare.first][kingSquare.second] != expectedKing || board[rookSquare.first][rookSquare.second] != expectedRook) return "Castling right $right requires the original king and rook squares to be occupied"
+            }
         }
         if (fields[3] != "-") {
             val file = fields[3][0] - 'a'; val targetRank = fields[3][1].digitToInt(); val expectedRank = if (whiteToMove) 6 else 3
