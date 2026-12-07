@@ -44,11 +44,15 @@ jobs:
           node scripts/test-engine-host.cjs
       - name: Run real Android WebView Stockfish instrumentation test
         uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 15
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_3
+          emulator-boot-timeout: 900
           script: gradle :app:connectedDebugAndroidTest
       - name: Build debug APK
         run: gradle :app:assembleDebug
