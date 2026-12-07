@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,7 +155,7 @@ private fun CaturScreen() {
                     Column(Modifier.padding(14.dp)) {
                         Text("SYSTEM STATUS", color = Color(0xFF9BA8B8), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
-                        Text(status, color = Color.White, fontSize = 12.sp)
+                        Text(status, modifier = Modifier.testTag("catur_status"), color = Color.White, fontSize = 12.sp)
                         TextButton(onClick = { showEngineLicense = true }, contentPadding = PaddingValues(0.dp)) {
                             Text("STOCKFISH.JS 19.0.1 · GPL-3.0 LICENSE", fontSize = 10.sp)
                         }
@@ -186,7 +187,7 @@ private fun CaturScreen() {
                                 busy = false
                             }
                         }
-                    }, modifier = Modifier.weight(1f), enabled = !busy) { Text(if (busy) "PROCESSING" else "ANALYZE") }
+                    }, modifier = Modifier.weight(1f).testTag("catur_analyze"), enabled = !busy) { Text(if (busy) "PROCESSING" else "ANALYZE") }
                     OutlinedButton(onClick = { imagePicker.launch("image/*") }, enabled = !busy) { Text("IMPORT IMAGE") }
                     OutlinedButton(onClick = { fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"; candidates = emptyList() }, enabled = !busy) { Text("RESET") }
                 }
