@@ -1,6 +1,7 @@
 package com.nata.catur.core.analysis
 
 data class EngineCandidate(
+    val rank: Int,
     val from: String,
     val to: String,
     val uci: String,
@@ -11,11 +12,11 @@ data class EngineCandidate(
     val isLegal: Boolean
 )
 
-/** Percentages are UI lane names mapped to MultiPV rank; they are never engine probabilities. */
+/** Percentages are UI lane names mapped to exact MultiPV ranks, never engine probabilities. */
 object CandidateCategories {
-    private val values = listOf(100, 86, 67, 45)
-    fun categoryForRank(rank: Int): Int? = values.getOrNull(rank - 1)
-    fun mapRanks(ranked: List<EngineCandidate>): List<EngineCandidate> = ranked.take(4).mapIndexedNotNull { index, item ->
-        categoryForRank(index + 1)?.let { item.copy(categoryPercent = it) }
-    }
+    private val values = mapOf(1 to 100, 2 to 86, 3 to 67, 4 to 45)
+    fun categoryForRank(rank: Int): Int? = values[rank]
+    fun mapRanks(ranked: List<EngineCandidate>): List<EngineCandidate> = ranked.mapNotNull { item ->
+        categoryForRank(item.rank)?.let { item.copy(categoryPercent = it) }
+    }.sortedBy { it.rank }
 }

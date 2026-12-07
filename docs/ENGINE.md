@@ -1,9 +1,7 @@
 # Stockfish 19 engine integration gate
 
-Target: official Stockfish 19, ARM64 Android, UCI protocol. The app must not silently replace it with Stockfish 18/20, another engine, or an unrelated binary.
+Target: official Stockfish 19, ARM64 Android, UCI protocol. The app must not silently replace it with Stockfish 18/20 or another engine.
 
-The Android process manager expects a bundled executable at `assets/stockfish/arm64-v8a/stockfish` and a compatible NNUE network beside it. The exact engine binary, network filename, checksums, upstream release/tag, and GPLv3 corresponding-source offer must be recorded here before release.
+`UciEngine` expects `app/src/main/assets/stockfish/arm64-v8a/stockfish` plus at least one compatible `.nnue` network in that directory. It launches one process, uses one search thread and a 32 MB hash, serializes commands, and performs all blocking I/O off the UI thread. Candidate PV moves are checked against the independent legal-move generator and converted to SAN from the exact input FEN.
 
-A one-thread, bounded-depth/soft-time profile is the intended lightweight runtime configuration. Engine process I/O must run off the main thread. `uci`/`uciok`, `isready`/`readyok`, `position fen`, `go`, `bestmove`, `stop`, and `quit` must be covered by instrumented tests on ARM64. A source-level wrapper alone does not prove the binary runs.
-
-No engine asset is currently committed. This is intentional until a verified Stockfish 19 Lite-compatible ARM64 build and its network/licensing metadata are obtained.
+No engine binary or NNUE network is currently committed. The source wrapper is not proof of a running engine. Before calling integration complete, record the exact official Stockfish 19 Lite-compatible binary version, upstream tag, SHA-256, network filename/checksum, source offer and GPLv3 notices here, then run UCI handshake, FEN, MultiPV, stop/quit and ARM64 device tests.

@@ -12,41 +12,41 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStreamReader
-import java.io.BufferedReader
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
-/** Owns exactly one local UCI process. All blocking process I/O is serialized on Dispatchers.IO. */
+/** Owns one local UCI process. Blocking process I/O is serialized on Dispatchers.IO. */
 class UciEngine(private val context: Context) {
     private val mutex = Mutex()
     private var process: Process? = null
     private var writer: BufferedWriter? = null
     private var readerThread: Thread? = null
     private val output = LinkedBlockingQueue<String>()
-    private var engineDirectory: File? = null
 
     suspend fun start() = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (process?.isAlive == true) return@withLock
             val abi = Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" }
-                ?: throw UnsupportedOperationException("Stockfish Lite 19 ARM64 binary is required on this device")
+                ?: throw UnsupportedOperationException("This build requires an ARM64 Stockfish 19 binary")
             val dir = File(context.filesDir, "catur-engine/$abi").apply { mkdirs() }
             val assetDir = "stockfish/$abi"
             val names = context.assets.list(assetDir)?.toList().orEmpty()
-            if ("stockfish" !in names) throw FileNotFoundException("Missing verified Stockfish 19 executable at assets/$assetDir/stockfish")
+            if ("stockfish" !in names) throw FileNotFoundException("Missing Stockfish 19 executable at assets/$assetDir/stockfish")
+            if (names.none { it.endsWith(".nnue", ignoreCase = true) }) throw FileNotFoundException("Missing compatible Stockfish NNUE network in assets/$assetDir")
             names.forEach { name -> context.assets.open("$assetDir/$name").use { input -> File(dir, name).outputStream().use(input::copyTo) } }
             val executable = File(dir, "stockfish")
             if (!executable.setExecutable(true, true) && !executable.canExecute()) throw IllegalStateException("Cannot mark engine executable")
-            engineDirectory = dir
             output.clear()
-            process = ProcessBuilder(executable.absolutePath).directory(dir).redirectErrorStream(true).start()
-            writer = process!!.outputStream().bufferedWriter()
+            val running = ProcessBuilder(executable.absolutePath).directory(dir).redirectErrorStream(true).start()
+            process = running
+            writer = running.outputStream.bufferedWriter()
             readerThread = Thread({
-                runCatching { BufferedReader(InputStreamReader(process!!.inputStream)).useLines { lines -> lines.forEach { output.offer(it) } } }
+                runCatching { BufferedReader(InputStreamReader(running.inputStream)).useLines { lines -> lines.forEach { output.offer(it) } } }
             }, "Catur-UCI-reader").apply { isDaemon = true; start() }
             send("uci")
             awaitLine("uciok", 15)
@@ -59,12 +59,11 @@ class UciEngine(private val context: Context) {
 
     suspend fun analyse(fen: String, depth: Int = 14): List<EngineCandidate> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            when (val checked = FenValidator.validate(fen)) {
+            val canonical = when (val checked = FenValidator.validate(fen)) {
                 is FenValidation.Invalid -> throw IllegalArgumentException(checked.reason)
-                is FenValidation.Valid -> Unit
+                is FenValidation.Valid -> checked.canonicalFen
             }
             if (process?.isAlive != true) throw IllegalStateException("Engine is not running")
-            val canonical = (FenValidator.validate(fen) as FenValidation.Valid).canonicalFen
             val board = Board().apply { loadFromFen(canonical) }
             val legalUci = board.legalMoves().map { it.toString() }.toSet()
             if (legalUci.isEmpty()) return@withLock emptyList()
@@ -77,27 +76,24 @@ class UciEngine(private val context: Context) {
                 if (line.startsWith("info ")) parseInfo(line)?.let { latest[it.rank] = it }
                 if (line.startsWith("bestmove ")) break
             }
-            latest.toSortedMap().mapNotNull { (_, info) ->
+            latest.toSortedMap().mapNotNull { (rank, info) ->
                 val uci = info.pv.firstOrNull() ?: return@mapNotNull null
                 if (uci !in legalUci || uci.length !in 4..5) return@mapNotNull null
-                val moveList = MoveList(canonical).apply { loadFromText(uci) }
-                val san = moveList.toSanArray().firstOrNull() ?: return@mapNotNull null
-                EngineCandidate(uci.substring(0, 2), uci.substring(2, 4), uci, san, 0, info.score, info.depth, true)
+                val san = MoveList(canonical).apply { loadFromText(uci) }.toSanArray().firstOrNull() ?: return@mapNotNull null
+                EngineCandidate(rank, uci.substring(0, 2), uci.substring(2, 4), uci, san, 0, info.score, info.depth, true)
             }.let(CandidateCategories::mapRanks)
         }
     }
 
-    suspend fun stop() = withContext(Dispatchers.IO) { mutex.withLock { if (process?.isAlive == true) { send("stop"); send("isready"); runCatching { awaitLine("readyok", 3) } } } }
-
     suspend fun close() = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val p = process
-            if (p != null && p.isAlive) {
+            val running = process
+            if (running != null && running.isAlive) {
                 runCatching { send("quit") }
-                if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroy()
-                if (p.isAlive) p.destroyForcibly()
+                if (!running.waitFor(2, TimeUnit.SECONDS)) running.destroy()
+                if (running.isAlive) running.destroyForcibly()
             }
-            process = null; writer = null; readerThread = null; output.clear(); engineDirectory = null
+            process = null; writer = null; readerThread = null; output.clear()
         }
     }
 
