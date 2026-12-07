@@ -2,7 +2,6 @@ package com.nata.catur.core.engine
 
 import android.content.Context
 import android.graphics.Color as AndroidColor
-import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -85,7 +84,7 @@ class UciEngine(context: Context) {
         loadUrl(ENTRY_URL)
     }
 
-    private inner class EngineBridge {
+    inner class EngineBridge {
         @JavascriptInterface
         fun onRuntimeReady() {
             runtimeReady.complete(Unit)
