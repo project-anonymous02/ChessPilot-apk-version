@@ -1,5 +1,6 @@
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -9,10 +10,15 @@ plugins {
 
 val stockfishAssets = layout.buildDirectory.dir("generated/stockfishLiteSingleAssets")
 val downloadStockfishLiteSingle by tasks.registering {
+    inputs.property("stockfishRelease", "nmrugg/stockfish.js@v19.0.1")
     outputs.dir(stockfishAssets)
     doLast {
         val targetDir = stockfishAssets.get().dir("engine").asFile.apply { mkdirs() }
-        fun download(name: String, url: String, expectedBytes: Long? = null) {
+        fun sha256(file: java.io.File): String =
+            MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+        fun download(name: String, url: String, expectedBytes: Long? = null, expectedSha256: String? = null) {
             val target = targetDir.resolve(name)
             val connection = URL(url).openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = true
@@ -20,29 +26,27 @@ val downloadStockfishLiteSingle by tasks.registering {
             connection.readTimeout = 90_000
             connection.setRequestProperty("User-Agent", "Catur-Android-Build/1.0")
             try {
-                check(connection.responseCode == 200) { "Download failed for $name: HTTP ${connection.responseCode}" }
+                check(connection.responseCode == 200) { "Download failed for $name: HTTP " + connection.responseCode }
                 connection.inputStream.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
             } finally {
                 connection.disconnect()
             }
             if (expectedBytes != null) {
-                check(target.length() == expectedBytes) {
-                    "$name size mismatch: expected $expectedBytes bytes, got ${target.length()}"
-                }
+                check(target.length() == expectedBytes) { "$name size mismatch: expected $expectedBytes bytes, got " + target.length() }
+            }
+            if (expectedSha256 != null) {
+                val actual = sha256(target)
+                check(actual.equals(expectedSha256, ignoreCase = true)) { "$name SHA-256 mismatch: expected $expectedSha256, got $actual" }
             }
         }
 
         val release = "https://github.com/nmrugg/stockfish.js/releases/download/v19.0.1"
-        download("stockfish-19-lite-single.js", "$release/stockfish-19-lite-single.js", 28_230L)
-        download("stockfish-19-lite-single.wasm", "$release/stockfish-19-lite-single.wasm", 1_845_971L)
-        download(
-            "Copying.txt",
-            "https://raw.githubusercontent.com/nmrugg/stockfish.js/v19.0.1/Copying.txt"
-        )
+        download("stockfish-19-lite-single.js", "$release/stockfish-19-lite-single.js", 28_230L, "ccb130d7ff29408531c47d859a49f91d59d4f482d05a53eb1a3231a4f624c91a")
+        download("stockfish-19-lite-single.wasm", "$release/stockfish-19-lite-single.wasm", 1_845_971L, "ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de")
+        download("Copying.txt", "https://raw.githubusercontent.com/nmrugg/stockfish.js/v19.0.1/Copying.txt")
 
         val wasm = targetDir.resolve("stockfish-19-lite-single.wasm").readBytes()
-        check(wasm.size >= 8 && wasm[0] == 0.toByte() && wasm[1] == 0x61.toByte() &&
-            wasm[2] == 0x73.toByte() && wasm[3] == 0x6d.toByte()) {
+        check(wasm.size >= 8 && wasm[0] == 0.toByte() && wasm[1] == 0x61.toByte() && wasm[2] == 0x73.toByte() && wasm[3] == 0x6d.toByte()) {
             "Downloaded engine does not have the WebAssembly binary signature"
         }
         check(targetDir.resolve("Copying.txt").readText().contains("GNU GENERAL PUBLIC LICENSE")) {
