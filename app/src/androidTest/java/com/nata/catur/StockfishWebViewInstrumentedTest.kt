@@ -4,8 +4,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -21,6 +25,15 @@ class StockfishWebViewInstrumentedTest {
     fun bundledStockfishCompletesRepeatedUciSearches() {
         runAnalysisCycle()
         runAnalysisCycle()
+    }
+
+    @Test
+    fun editingFenImmediatelyClearsPreviousCandidates() {
+        runAnalysisCycle()
+        assertTrue(composeRule.onAllNodesWithTag("catur_candidate").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithTag("catur_fen").performTextReplacement("invalid-fen")
+        composeRule.onAllNodesWithTag("catur_candidate").assertCountEquals(0)
+        composeRule.onNodeWithTag("catur_status").assertTextContains("FEN berubah")
     }
 
     private fun runAnalysisCycle() {

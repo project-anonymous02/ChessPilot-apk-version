@@ -100,7 +100,7 @@ private fun CaturScreen() {
                     }
                 }
             }
-            status = result.fold({ "Papan terdeteksi · confidence ${(it.confidence * 100).toInt()}% · ${it.topLeft.x.toInt()},${it.topLeft.y.toInt()} → ${it.bottomRight.x.toInt()},${it.bottomRight.y.toInt()}. Pengenalan bidak memerlukan classifier tervalidasi." }, { "Board detector: ${it.message}" })
+            status = result.fold({ "Papan terdeteksi · skor heuristik ${(it.heuristicScore * 100).toInt()}/100 (bukan probabilitas) · ${it.topLeft.x.toInt()},${it.topLeft.y.toInt()} → ${it.bottomRight.x.toInt()},${it.bottomRight.y.toInt()}. Pengenalan bidak memerlukan classifier tervalidasi." }, { "Board detector: ${it.message}" })
             busy = false
         }
     }
@@ -119,7 +119,7 @@ private fun CaturScreen() {
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF10151D)) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 AndroidView(factory = { engine.webView }, modifier = Modifier.size(1.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -147,7 +147,7 @@ private fun CaturScreen() {
                     Spacer(Modifier.height(10.dp))
                     candidates.forEach { candidate ->
                         val color = colors.getOrElse(candidate.rank - 1) { Color.White }
-                        Text("${candidate.categoryPercent}%  ${candidate.san}  ·  ${candidate.uci}  ·  ${candidate.evaluation}  ·  depth ${candidate.depth}", color = color, fontSize = 11.sp, fontWeight = if (selected == candidate.rank - 1) FontWeight.Bold else FontWeight.Normal)
+                        Text("${candidate.categoryPercent}%  ${candidate.san}  ·  ${candidate.uci}  ·  ${candidate.evaluation}  ·  depth ${candidate.depth}", modifier = Modifier.testTag("catur_candidate"), color = color, fontSize = 11.sp, fontWeight = if (selected == candidate.rank - 1) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -162,18 +162,29 @@ private fun CaturScreen() {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(value = fen, onValueChange = { fen = it }, modifier = Modifier.fillMaxWidth(), label = { Text("FEN position") }, singleLine = true)
+                OutlinedTextField(value = fen, onValueChange = { value ->
+                    if (!busy && value != fen) {
+                        fen = value
+                        candidates = emptyList()
+                        selected = 0
+                        status = "FEN berubah. Jalankan analisis ulang untuk posisi terbaru."
+                    }
+                }, modifier = Modifier.fillMaxWidth().testTag("catur_fen"), enabled = !busy, label = { Text("FEN position") }, singleLine = true)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
+                        if (busy) return@Button
+                        val requestedFen = fen
+                        candidates = emptyList()
+                        selected = 0
+                        busy = true
                         scope.launch {
-                            busy = true
-                            val validation = FenValidator.validate(fen)
-                            status = when (validation) {
-                                is FenValidation.Invalid -> "FEN ditolak: ${validation.reason}"
-                                is FenValidation.Valid -> "FEN valid. Menyiapkan Stockfish WASM lokal..."
-                            }
                             try {
+                                val validation = FenValidator.validate(requestedFen)
+                                status = when (validation) {
+                                    is FenValidation.Invalid -> "FEN ditolak: ${validation.reason}"
+                                    is FenValidation.Valid -> "FEN valid. Menyiapkan Stockfish WASM lokal..."
+                                }
                                 if (validation is FenValidation.Valid) {
                                     engine.start()
                                     candidates = engine.analyse(validation.canonicalFen)
@@ -182,6 +193,7 @@ private fun CaturScreen() {
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (e: Exception) {
+                                candidates = emptyList()
                                 status = "Engine belum siap: ${e.message}"
                             } finally {
                                 busy = false
@@ -189,7 +201,7 @@ private fun CaturScreen() {
                         }
                     }, modifier = Modifier.weight(1f).testTag("catur_analyze"), enabled = !busy) { Text(if (busy) "PROCESSING" else "ANALYZE") }
                     OutlinedButton(onClick = { imagePicker.launch("image/*") }, enabled = !busy) { Text("IMPORT IMAGE") }
-                    OutlinedButton(onClick = { fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"; candidates = emptyList() }, enabled = !busy) { Text("RESET") }
+                    OutlinedButton(onClick = { fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"; candidates = emptyList(); selected = 0; status = "Posisi awal dipulihkan. Siap dianalisis." }, enabled = !busy) { Text("RESET") }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("Four labels map to MultiPV ranks 1–4, not win probabilities. Arrows are passive and never move pieces. No continuous screen capture or opponent-move tracking.", color = Color(0xFF8291A2), fontSize = 10.sp)

@@ -5,7 +5,7 @@ import com.nata.catur.core.fen.FenValidation
 import com.nata.catur.core.fen.FenValidator
 
 data class Point2(val x: Float, val y: Float)
-data class BoardQuad(val topLeft: Point2, val topRight: Point2, val bottomRight: Point2, val bottomLeft: Point2, val confidence: Float)
+data class BoardQuad(val topLeft: Point2, val topRight: Point2, val bottomRight: Point2, val bottomLeft: Point2, val heuristicScore: Float)
 data class SquareRegion(val file: Int, val rank: Int, val corners: List<Point2>)
 data class PieceObservation(val piece: Char?, val confidence: Float, val source: String)
 data class BoardObservation(val pieces: Map<String, PieceObservation>, val whiteAtBottom: Boolean, val confidence: Float)
