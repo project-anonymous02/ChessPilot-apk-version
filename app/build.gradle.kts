@@ -1,6 +1,7 @@
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application")
@@ -96,4 +97,11 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+
+tasks.withType<Test>().configureEach {
+    testLogging {
+        showStandardStreams = true
+    }
 }
