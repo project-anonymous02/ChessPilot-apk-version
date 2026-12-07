@@ -1,3 +1,6 @@
+import java.net.HttpURLConnection
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,7 +14,7 @@ val downloadStockfishLiteSingle by tasks.registering {
         val targetDir = stockfishAssets.get().dir("engine").asFile.apply { mkdirs() }
         fun download(name: String, url: String, expectedBytes: Long? = null) {
             val target = targetDir.resolve(name)
-            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            val connection = URL(url).openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = true
             connection.connectTimeout = 30_000
             connection.readTimeout = 90_000
