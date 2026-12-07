@@ -56,7 +56,7 @@ class CheckerboardBoardDetector(private val maxDimension: Int = 320) : BoardDete
             }
         }
         val hit = best ?: error("No convincing 8x8 checkerboard found")
-        require(hit.score >= 0.65) { "Checkerboard confidence too low (${hit.score})" }
+        require(hit.score >= 0.65) { "Checkerboard heuristic score too low (${hit.score})" }
         val inv = 1f / scale
         BoardQuad(Point2(hit.x * inv, hit.y * inv), Point2((hit.x + hit.side) * inv, hit.y * inv), Point2((hit.x + hit.side) * inv, (hit.y + hit.side) * inv), Point2(hit.x * inv, (hit.y + hit.side) * inv), (hit.score / 4.0).toFloat().coerceIn(0f, 1f))
     }
