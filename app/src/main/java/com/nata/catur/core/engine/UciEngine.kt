@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
@@ -112,7 +113,11 @@ class UciEngine(context: Context) {
             check(!poisoned) { "Engine search was interrupted and could not be recovered; restart the app" }
             if (initialized) return@withLock
 
-            withTimeout(RUNTIME_TIMEOUT_MS) { runtimeReady.await() }
+            try {
+                withTimeout(RUNTIME_TIMEOUT_MS) { runtimeReady.await() }
+            } catch (timeout: TimeoutCancellationException) {
+                throw IllegalStateException("Timed out loading the local Stockfish WASM worker", timeout)
+            }
             send("uci")
             awaitLine("uciok", UCI_TIMEOUT_MS)
             // This lite-single build is intrinsically single-threaded; Threads has no effect.
@@ -176,6 +181,9 @@ class UciEngine(context: Context) {
                             runCatching { webView.evaluateJavascript("window.CaturUci && window.CaturUci.terminate()", null) }
                         }
                     }
+                    if (cancelled is TimeoutCancellationException) {
+                        throw IllegalStateException("Stockfish WASM analysis timed out", cancelled)
+                    }
                     throw cancelled
                 }
 
@@ -222,22 +230,26 @@ class UciEngine(context: Context) {
         withContext(Dispatchers.Main.immediate) {
             check(Looper.myLooper() == Looper.getMainLooper())
             webView.evaluateJavascript(
-                "if (window.CaturUci) { window.CaturUci.send($encoded); } else { window.CaturBridge.onRuntimeError('UCI bridge is unavailable'); }",
+                "try { if (window.CaturUci) { window.CaturUci.send($encoded); } else { window.CaturBridge.onRuntimeError('UCI bridge is unavailable'); } } catch (error) { window.CaturBridge.onRuntimeError(String(error)); }",
                 null
             )
         }
     }
 
     private suspend fun awaitLine(expected: String, timeoutMs: Long) {
-        withTimeout(timeoutMs) {
-            while (true) {
-                val line = output.receive()
-                if (line == expected) return@withTimeout
-                if (line.startsWith(ERROR_PREFIX)) {
-                    throw IllegalStateException(line.removePrefix(ERROR_PREFIX))
+        try {
+            withTimeout(timeoutMs) {
+                while (true) {
+                    val line = output.receive()
+                    if (line == expected) return@withTimeout
+                    if (line.startsWith(ERROR_PREFIX)) {
+                        throw IllegalStateException(line.removePrefix(ERROR_PREFIX))
+                    }
+                    if (line.startsWith("Error")) throw IllegalStateException("Stockfish: $line")
                 }
-                if (line.startsWith("Error")) throw IllegalStateException("Stockfish: $line")
             }
+        } catch (timeout: TimeoutCancellationException) {
+            throw IllegalStateException("Timed out waiting for UCI response: $expected", timeout)
         }
     }
 
