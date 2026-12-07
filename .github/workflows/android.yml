@@ -42,17 +42,23 @@ jobs:
             .catch(error => { console.error(error); process.exit(1); });
           NODE
           node scripts/test-engine-host.cjs
+      - name: Enable KVM acceleration
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo 'KVM device is unavailable on this runner; refusing to start a 15-minute software-emulated AVD.'
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
       - name: Run real Android WebView Stockfish instrumentation test
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 15
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+        timeout-minutes: 20
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_3
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 300
           script: gradle :app:connectedDebugAndroidTest
       - name: Build debug APK
         run: gradle :app:assembleDebug
