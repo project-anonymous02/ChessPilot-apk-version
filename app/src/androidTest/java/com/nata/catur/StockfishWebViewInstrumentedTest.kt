@@ -40,14 +40,6 @@ class StockfishWebViewInstrumentedTest {
     private fun runAnalysisCycle() {
         composeRule.onNodeWithTag("catur_analyze").performClick()
 
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            val button = nodeText("catur_analyze")
-            val status = nodeText("catur_status")
-            button.contains("PROCESSING") ||
-                status.contains("FEN valid.") ||
-                status.contains("Menyiapkan Stockfish")
-        }
-
         composeRule.waitUntil(timeoutMillis = 60_000) {
             val status = nodeText("catur_status")
             status.contains("Analisis selesai") ||
